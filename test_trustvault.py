@@ -1,11 +1,13 @@
 """Regression tests using separate browser sessions against the WSGI routes."""
 import io
+import os
 import re
 import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
+from unittest.mock import patch
 from wsgiref.util import setup_testing_defaults
 
 from PIL import Image
@@ -178,14 +180,57 @@ class TrustVaultTests(unittest.TestCase):
         self.assertEqual(self.owner.upload("page.html", b"<script>alert(1)</script>")[0], 400)
         self.assertEqual(self.owner.upload("fake.png", b"not an image")[0], 400)
 
-    @unittest.skipUnless(documents.pdfium is not None, "pypdfium2 is not installed")
+    @unittest.skipUnless(documents.pdf_available(), "No PDF renderer is installed")
     def test_pdf_round_trip(self):
         image = io.BytesIO()
-        Image.new("RGB", (30, 20), "green").save(image, format="PDF")
+        first = Image.new("RGB", (30, 20), "green")
+        second = Image.new("RGB", (30, 20), "blue")
+        first.save(image, format="PDF", save_all=True, append_images=[second])
         status, headers, _ = self.owner.upload("demo.pdf", image.getvalue())
         self.assertEqual(status, 303)
-        self.assertIn(b"data:image/png", self.owner.request(headers["Location"] + "/view/1")[2])
-        self.assertEqual(self.owner.request(headers["Location"] + "/download")[2], image.getvalue())
+        path = headers["Location"]
+        status, _, first_page = self.owner.request(path + "/view/1")
+        self.assertEqual(status, 200)
+        status, _, second_page = self.owner.request(path + "/view/2")
+        self.assertEqual(status, 200)
+        first_png = re.search(rb'data:image/png;base64,([^"]+)', first_page)
+        second_png = re.search(rb'data:image/png;base64,([^"]+)', second_page)
+        self.assertIsNotNone(first_png)
+        self.assertIsNotNone(second_png)
+        self.assertIn(b"Page 2 of 2", second_page)
+        self.assertNotEqual(first_png[1], second_png[1])
+        self.assertEqual(self.owner.request(path + "/view/3")[0], 404)
+        self.assertEqual(self.owner.request(path + "/download")[2], image.getvalue())
+        self.assertEqual(self.owner.upload("bad.pdf", b"invalid PDF")[0], 400)
+
+    def test_audit_failure_rolls_back_share(self):
+        with patch.object(self.app.store, "log", side_effect=RuntimeError("audit storage unavailable")):
+            with self.assertLogs("app", level="ERROR"):
+                status = self.owner.request(self.url + "/share",
+                                            {"recipient": "reader", "permission": "download"})[0]
+        self.assertEqual(status, 500)
+        self.assertEqual(self.reader.request(self.url + "/download")[0], 404)
+        with self.app.store.transaction(write=False) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM grants").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM audit WHERE action = 'share'").fetchone()[0], 0)
+            self.app.store.verify(db)
+
+    def test_production_state_survives_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"TRUSTVAULT_AUDIT_KEY": "01" * 32}):
+                client = Client(Application(directory, production=True))
+                _, headers, _ = client.request("/signup")
+                for flag in ("HttpOnly", "SameSite=Lax", "Secure"):
+                    self.assertIn(flag, headers["Set-Cookie"])
+                client.signup("persistent")
+                status, headers, _ = client.upload("persistent.txt", b"saved content")
+                self.assertEqual(status, 303)
+                path = headers["Location"]
+                restored = Application(directory, production=True)
+                client.app = restored
+                self.assertEqual(client.request(path + "/download")[2], b"saved content")
+                with restored.store.transaction(write=False) as db:
+                    self.assertTrue(restored.store.verify(db).startswith("4:"))
 
 
 if __name__ == "__main__":

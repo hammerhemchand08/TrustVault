@@ -8,7 +8,7 @@ A Python document vault for the Snovasys Fresher Hiring Challenge, event 5. Acco
 2. Double-click **Start-TrustVault.cmd** and open [TrustVault](http://127.0.0.1:8000) in Chrome.
 3. Create two test accounts with different usernames. Use two Chrome profiles or an incognito window to keep their sessions separate.
 
-The launcher uses Python 3.10 or later and an installed copy of Pillow. If Pillow is missing, it installs the project requirements. For PDF support when Pillow is already installed, run `python -m pip install -r requirements.txt` in the project folder. The app accepts PDF, UTF-8 TXT, PNG and JPEG. In an environment without pypdfium2, the other formats remain usable.
+The launcher uses Python 3.10 or later and checks for Pillow and a PDF renderer. It attempts to install the requirements if either is missing. PDF previews use pypdfium2 or the Poppler `pdfinfo` and `pdftoppm` tools when both are on PATH. UTF-8 TXT, PNG and JPEG remain available if the PDF dependency cannot be installed.
 
 For a terminal start:
 
@@ -43,6 +43,8 @@ python -m unittest -v
 python run.py verify-audit
 python run.py verify-audit --expected-head "<checkpoint recorded for this database state>"
 ```
+
+Install the dependencies before your final test run and confirm that the PDF test passes. The automated tests call the WSGI application directly. Use the browser demo on the deployed URL to verify live sessions, downloads and revocation from separate accounts.
 
 To designate a test account as an app administrator locally, create the account first, then run `python run.py grant-admin username`. This grants management and audit privileges. Access to originals still follows ownership and explicit grants.
 

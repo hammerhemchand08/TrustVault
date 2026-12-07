@@ -280,8 +280,7 @@ class Application:
             rendered = documents.preview(doc["kind"], data, number)
         except (ValueError, OSError) as error:
             raise Abort(422, str(error))
-        markup = (f"<pre>{views.e(rendered)}</pre>" if isinstance(rendered, str) else
-                  '<img alt="Document page" src="data:image/png;base64,'
+        markup = ('<img alt="Document page" src="data:image/png;base64,'
                   + base64.b64encode(rendered).decode("ascii") + '">')
         self.store.log(db, actor, "view", doc_id, detail=f"page {number}")
         return response(views.show_preview(user, doc, number, markup))

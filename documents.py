@@ -1,7 +1,10 @@
 """Server-side preview generation. Original bytes are served by the download route."""
 import io
-import threading
+import re
+import shutil
+import subprocess
 import textwrap
+import threading
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -19,6 +22,38 @@ MAX_EDGE = 1400
 Image.MAX_IMAGE_PIXELS = 16_000_000
 PDF_LOCK = threading.Lock()
 TEXT_LINES_PER_PAGE = 42
+PDFINFO = shutil.which("pdfinfo")
+PDFTOPPM = shutil.which("pdftoppm")
+
+
+def pdf_available():
+    return pdfium is not None or bool(PDFINFO and PDFTOPPM)
+
+
+def poppler(data, command, *arguments):
+    try:
+        result = subprocess.run([command, *arguments, "-"], input=data, capture_output=True,
+                                check=True, timeout=5, shell=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("The PDF could not be processed. Choose a readable, unlocked PDF.") from exc
+    return result.stdout
+
+
+def pdf_pages(data):
+    if not pdf_available():
+        raise ValueError("Install pypdfium2 to upload and preview PDFs.")
+    if pdfium is None:
+        count = re.search(rb"^Pages:\s+([0-9]+)\s*$", poppler(data, PDFINFO), re.MULTILINE)
+        if count is None:
+            raise ValueError("The PDF page count is unavailable.")
+        return int(count[1])
+    with PDF_LOCK:
+        try:
+            with pdfium.PdfDocument(data) as document:
+                return len(document)
+        except (pdfium.PdfiumError, ValueError) as exc:
+            raise ValueError("Choose a readable PDF without a password.") from exc
+
 
 def text_lines(data):
     wrapper = textwrap.TextWrapper(width=78, replace_whitespace=False, drop_whitespace=False)
@@ -51,14 +86,7 @@ def classify(name, data):
             raise ValueError("Choose a valid PNG or JPEG image.") from exc
         return "image", 1
     if suffix == ".pdf":
-        if pdfium is None:
-            raise ValueError("PDF support requires pypdfium2. TXT, PNG and JPEG are available.")
-        with PDF_LOCK:
-            try:
-                with pdfium.PdfDocument(data) as document:
-                    count = len(document)
-            except (pdfium.PdfiumError, ValueError) as exc:
-                raise ValueError("Choose a readable PDF without a password.") from exc
+        count = pdf_pages(data)
         if not 1 <= count <= MAX_PAGES:
             raise ValueError("PDFs are limited to 150 pages.")
         return "pdf", count
@@ -66,6 +94,8 @@ def classify(name, data):
 
 
 def preview(kind, data, page):
+    if kind == "pdf":
+        return preview_pdf(data, page)
     output = io.BytesIO()
     if kind == "text":
         first = (page - 1) * TEXT_LINES_PER_PAGE
@@ -84,27 +114,36 @@ def preview(kind, data, page):
             image = ImageOps.exif_transpose(source).convert("RGB")
             image.thumbnail((MAX_EDGE, MAX_EDGE))
             image.save(output, format="PNG")
-    else:
-        if pdfium is None:
-            raise ValueError("The PDF preview engine is unavailable.")
-        with PDF_LOCK:
-            try:
-                with pdfium.PdfDocument(data) as document:
-                    pdf_page = document[page - 1]
+    return output.getvalue()
+
+
+def preview_pdf(data, page):
+    if not pdf_available():
+        raise ValueError("The PDF preview engine is unavailable.")
+    if pdfium is None:
+        rendered = poppler(data, PDFTOPPM, "-f", str(page), "-l", str(page),
+                           "-scale-to", str(MAX_EDGE), "-png", "-singlefile")
+        if not rendered.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("This PDF page could not be rendered.")
+        return rendered
+    output = io.BytesIO()
+    with PDF_LOCK:
+        try:
+            with pdfium.PdfDocument(data) as document:
+                pdf_page = document[page - 1]
+                try:
+                    width, height = pdf_page.get_size()
+                    if min(width, height) <= 0:
+                        raise ValueError("This PDF page has invalid dimensions.")
+                    bitmap = pdf_page.render(scale=min(2.0, MAX_EDGE / max(width, height)))
                     try:
-                        width, height = pdf_page.get_size()
-                        if min(width, height) <= 0:
-                            raise ValueError("This PDF page has invalid dimensions.")
-                        scale = min(2.0, MAX_EDGE / max(width, height))
-                        bitmap = pdf_page.render(scale=scale)
-                        try:
-                            bitmap.to_pil().save(output, format="PNG")
-                        finally:
-                            bitmap.close()
+                        bitmap.to_pil().save(output, format="PNG")
                     finally:
-                        pdf_page.close()
-            except (pdfium.PdfiumError, OverflowError, OSError) as exc:
-                raise ValueError("This PDF page could not be rendered.") from exc
+                        bitmap.close()
+                finally:
+                    pdf_page.close()
+        except (pdfium.PdfiumError, OverflowError, OSError) as exc:
+            raise ValueError("This PDF page could not be rendered.") from exc
     return output.getvalue()
 
 

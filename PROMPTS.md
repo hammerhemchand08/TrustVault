@@ -14,6 +14,7 @@ Open the Snovasys event in Chrome, read the challenge, and build the Python proj
 | Display TXT in the browser as escaped text | A preview would deliver the text itself to the viewer. The implementation was changed to render TXT pages as PNG on the server and return originals only from the separately authorized download route. |
 | Use an append-only SQLite audit table | Blocking direct updates and deletes was insufficient to describe database tampering. The implementation added a replacement guard, a keyed hash chain, and the option to independently retain the chain head for rollback detection. |
 | Treat a displayed link as a convenience | The server now reads the current grant for every preview and download and serializes the decision with revocation and audit writes. Tests reuse previously working URLs after revocation. |
+| Leave PDF support dependent on pypdfium2 | During the follow-up audit the dependency was still unavailable locally. The implementation added a bounded Poppler fallback and fixed the Windows launcher so that an existing Pillow install no longer hides a missing PDF renderer. |
 
 No live-site validation, repository publication or submission is represented here.
 
