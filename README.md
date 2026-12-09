@@ -68,7 +68,4 @@ This repository includes `render.yaml`, `Procfile`, `wsgi.py`, and `.python-vers
 
 The included Dockerfile runs the app under Gunicorn and defaults to production cookie settings. Build the image with `docker build -t trustvault .`. On a container host, mount a writable persistent volume at `/data` for UID 10001, associate the public HTTPS domain with container port 8000, and set `TRUSTVAULT_AUDIT_KEY` as a private environment secret. Generate it once with `python -c "import secrets; print(secrets.token_hex(32))"`. Keep the key stable over redeploys, back up the SQLite database with its key, and run a single replica. Use `/health` for the health check. Container deployment requires the host's HTTPS ingress and a persistent volume. The local loopback server is for demos and development.
 
-## Challenge submission
-
-Keep the GitHub repository private until Friday, December 11 at 9:00 a.m. IST. That is Thursday, December 10 at 9:30 p.m. U.S. Central. The invitation says the form locks at the deadline, so enter the private repository URL while editing is open and change repository visibility only when the deadline has passed. Follow the organizer's directions if you need to confirm this timing. Test the actual public HTTPS deployment from a separate device or private browser window before handing in the form. The local project contains `THREATS.md` and `PROMPTS.md` for review and extension with your own deployment and test observations.
 
