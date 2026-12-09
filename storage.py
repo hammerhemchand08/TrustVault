@@ -1,4 +1,6 @@
 """SQLite transactions, password verification, and the authenticated audit chain."""
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -30,6 +32,28 @@ def password_hash(password, salt):
                           n=2**15, r=8, p=1, maxmem=96 * 1024**2).hex()
 
 
+def parse_audit_key(value):
+    """Decode a 32-byte audit key from 64 hex characters or base64."""
+    text = value.strip()
+    try:
+        raw = bytes.fromhex(text)
+    except ValueError:
+        raw = None
+    if raw is None:
+        padded = text + "=" * (-len(text) % 4)
+        for altchars in (None, b"-_"):
+            try:
+                raw = base64.b64decode(padded, altchars=altchars, validate=True)
+                break
+            except binascii.Error:
+                continue
+        if raw is None:
+            raise RuntimeError("Set TRUSTVAULT_AUDIT_KEY to 32 random bytes in hex or base64.")
+    if len(raw) != 32:
+        raise RuntimeError("The audit key must be 32 bytes.")
+    return raw
+
+
 class Store:
     def __init__(self, directory, production=False):
         self.directory = Path(directory)
@@ -37,13 +61,13 @@ class Store:
         with self.connection() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
-        configured = os.environ.get("TRUSTVAULT_AUDIT_KEY")
+        configured = (os.environ.get("TRUSTVAULT_AUDIT_KEY") or "").strip()
         with self.transaction() as db:
             key_file = self.directory / "audit.key"
             if configured:
-                self.audit_key = bytes.fromhex(configured)
+                self.audit_key = parse_audit_key(configured)
             elif production:
-                raise RuntimeError("Set TRUSTVAULT_AUDIT_KEY to 32 random bytes in hex.")
+                raise RuntimeError("Set TRUSTVAULT_AUDIT_KEY to 32 random bytes in hex or base64.")
             elif key_file.is_file():
                 self.audit_key = key_file.read_bytes()
             elif db.execute("SELECT 1 FROM audit LIMIT 1").fetchone() is None:

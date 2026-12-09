@@ -48,6 +48,22 @@ Install the dependencies before your final test run and confirm that the PDF tes
 
 To designate a test account as an app administrator locally, create the account first, then run `python run.py grant-admin username`. This grants management and audit privileges. Access to originals still follows ownership and explicit grants.
 
+## Deploy on Render
+
+This repository includes `render.yaml`, `Procfile`, `wsgi.py`, and `.python-version` for Render:
+
+1. Push this repository to GitHub (keep it private if required for your submission).
+2. In Render, choose **New + -> Blueprint**, connect the repository, and apply `render.yaml`. Render automatically installs `requirements.txt`, generates `TRUSTVAULT_AUDIT_KEY`, configures `/health` checks, and starts Gunicorn with a single worker (`--workers 1 --threads 4`).
+3. Alternatively, create a **Web Service** manually with:
+   - **Runtime:** Python 3 (`.python-version` selects `3.12.8`)
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `gunicorn --workers 1 --threads 4 --timeout 60 --access-logfile - --error-logfile - --bind 0.0.0.0:$PORT 'app:create_app()'`
+   - **Health Check Path:** `/health`
+   - **Environment Variables:** `TRUSTVAULT_PRODUCTION=1` and `TRUSTVAULT_AUDIT_KEY` (64 hex chars from `python -c "import secrets; print(secrets.token_hex(32))"` or a 32-byte base64 key)
+
+> [!NOTE]
+> Render's `free` plan uses an ephemeral filesystem, so SQLite data resets on redeploys or restarts. For persistent storage across deploys, switch to a paid instance (such as `starter`), attach a Render Persistent Disk at `/var/data`, and set `TRUSTVAULT_DATA=/var/data` (see the commented `disk:` section in `render.yaml`). Always keep `--workers 1` for SQLite.
+
 ## Deploy one instance behind HTTPS
 
 The included Dockerfile runs the app under Gunicorn and defaults to production cookie settings. Build the image with `docker build -t trustvault .`. On a container host, mount a writable persistent volume at `/data` for UID 10001, associate the public HTTPS domain with container port 8000, and set `TRUSTVAULT_AUDIT_KEY` as a private environment secret. Generate it once with `python -c "import secrets; print(secrets.token_hex(32))"`. Keep the key stable over redeploys, back up the SQLite database with its key, and run a single replica. Use `/health` for the health check. Container deployment requires the host's HTTPS ingress and a persistent volume. The local loopback server is for demos and development.

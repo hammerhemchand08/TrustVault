@@ -1,4 +1,5 @@
 """Regression tests using separate browser sessions against the WSGI routes."""
+import base64
 import io
 import os
 import re
@@ -13,7 +14,7 @@ from wsgiref.util import setup_testing_defaults
 from PIL import Image
 
 import documents
-from app import Application
+from app import Application, create_app
 
 
 class Client:
@@ -231,6 +232,27 @@ class TrustVaultTests(unittest.TestCase):
                 self.assertEqual(client.request(path + "/download")[2], b"saved content")
                 with restored.store.transaction(write=False) as db:
                     self.assertTrue(restored.store.verify(db).startswith("4:"))
+
+    def test_render_environment_and_health(self):
+        with tempfile.TemporaryDirectory() as directory:
+            b64_key = base64.b64encode(b"\x02" * 32).decode("ascii")
+            with patch.dict(os.environ, {
+                "RENDER": "true",
+                "TRUSTVAULT_DATA": directory,
+                "TRUSTVAULT_AUDIT_KEY": b64_key,
+            }, clear=False):
+                os.environ.pop("TRUSTVAULT_PRODUCTION", None)
+                rendered_app = create_app()
+                self.assertTrue(rendered_app.production)
+                status, _, body = Client(rendered_app).request("/health")
+                self.assertEqual(status, 200)
+                self.assertEqual(body, b"ok\n")
+            with patch.dict(os.environ, {
+                "TRUSTVAULT_DATA": directory,
+                "TRUSTVAULT_AUDIT_KEY": "not-valid-key",
+            }, clear=False):
+                with self.assertRaises(RuntimeError):
+                    Application(directory, production=True)
 
 
 if __name__ == "__main__":

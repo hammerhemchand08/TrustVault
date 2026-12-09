@@ -325,5 +325,7 @@ class Application:
 
 
 def create_app():
-    return Application(production=os.getenv("TRUSTVAULT_PRODUCTION") == "1")
+    configured = os.getenv("TRUSTVAULT_PRODUCTION")
+    production = os.getenv("RENDER") == "true" if configured is None else configured == "1"
+    return Application(production=production)
 
