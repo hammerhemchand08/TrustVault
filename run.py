@@ -1,7 +1,6 @@
 """Local launcher and audit maintenance commands."""
 import argparse
 import os
-from contextlib import closing
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer, make_server
 
@@ -41,7 +40,7 @@ def main():
         if app.production:
             parser.exit(1, "Use Gunicorn for production.\n")
         port = int(os.getenv("PORT", "8000"))
-        with closing(make_server("127.0.0.1", port, app, server_class=LocalServer)) as server:
+        with make_server("127.0.0.1", port, app, server_class=LocalServer) as server:
             print(f"TrustVault is running at http://127.0.0.1:{port}", flush=True)
             try:
                 server.serve_forever()

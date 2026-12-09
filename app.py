@@ -199,8 +199,8 @@ class Application:
             return invalid("Enter a valid username and password.")
         account = db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         if mode == "signup":
-            if len(password) < 12 or account:
-                return invalid("Use an available username and a password of at least 12 characters.")
+            if len(password) < 8 or account:
+                return invalid("Use an available username and a password of at least 8 characters.")
             salt = secrets.token_hex(16)
             user_id = db.execute("INSERT INTO users(username, salt, password_hash) VALUES (?, ?, ?)",
                                  (username, salt, password_hash(password, salt))).lastrowid

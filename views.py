@@ -35,7 +35,7 @@ def auth(mode, csrf, message=""):
     other = ('Already a member? <a href="/login">Sign in</a>' if signup else
              'New to TrustVault? <a href="/signup">Create an account</a>')
     feedback = f'<p role="alert" class="error">{e(message)}</p>' if message else ""
-    password_hint = '<small>Use 12 to 128 characters.</small>' if signup else ""
+    password_hint = '<small>Use 8 to 128 characters.</small>' if signup else ""
     autocomplete = "new-password" if signup else "current-password"
     fields = f"""<label>Username<input name="username" autocomplete="username" required
     minlength="3" maxlength="32"></label>
